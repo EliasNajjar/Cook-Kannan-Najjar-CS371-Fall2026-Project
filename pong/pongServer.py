@@ -1,303 +1,230 @@
 # =================================================================================================
-# Contributing Authors: Hayden Cook, Mohandass Kannan, and Elias Najjar
-# Email Addresses: hwco227@uky.edu, mka377@uky.edu, and esna222@uky.edu
-# Date: November 22, 2026
-# Purpose: Simulate game, handle clients, and host leaderboard
+# Contributing Authors:	    Hayden Cook, Mohandass Kannan, and Elias Najjar
+# Email Addresses:          hwco227@uky.edu, mka377@uky.edu, and esna222@uky.edu
+# Date:                     11/30/26
+# Purpose:                  Simulate game, handle clients, and host leaderboard
 # =================================================================================================
 
-import hashlib
-import hmac
-import secrets
 import socket
-import json
 import threading
 import time
-import re
+import json
 from collections import deque
-from dataclasses import dataclass, field
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
 import pygame
-
 from cryptography.fernet import Fernet, InvalidToken
+from assets.code.helperCode import *
 
-# Shared key for the LAN demo. Anyone with the client has access to this key.
-FERNET = Fernet(b"xpg5hCKM6RP-Fxp71EQymasFcJ4gsZL-RkpaEwPUCiw=")
-MAX_LEN = 8192
+FERNET = Fernet(b"xpg5hCKM6RP-Fxp71EQymasFcJ4gsZL-RkpaEwPUCiw=") # fernet encryption object, key shared with pongClient.py
 
 ip = "0.0.0.0"
 gamePort = 65432
 leaderboardPort = 80
 
+width = 640
+height = 480
+
+topWall = pygame.Rect(-10,0,width+20, 10)
+bottomWall = pygame.Rect(-10, height-10, width+20, 10)
+
+# <Who wrote this method>
+# Purpose: encode and send message to the client conn
+# Pre: can be used anytime but expects the client to be receiving a message
+# Post: client receives the message and does what it needs to with it
 def sendMessage(conn: socket.socket, message: dict) -> None:
-    conn.send(FERNET.encrypt(json.dumps(message).encode())) # encode and send fernet encrypted message to conn
+    conn.send(FERNET.encrypt(json.dumps(message).encode())) # encode and send fernet encrypted message to client
 
 def receiveMessage(conn: socket.socket) -> dict:
-    return json.loads(FERNET.decrypt(conn.recv(MAX_LEN))) # return decrypted and loaded dict object from conn
-
+    data = conn.recv(8192) # return decrypted and loaded dict object from conn
+    if not data:
+        raise EOFError("Server or player disconnected")
+    try:
+        payload = FERNET.decrypt(data)
+    except InvalidToken as error:
+        raise ValueError("Invalid encrypted message") from error
+    message = json.loads(payload)
+    if not isinstance(message, dict):
+        raise ValueError("Expected a JSON object")
+    return message
 
 class Game:
-    width = 640
-    height = 480
-
-    def __init__(self) -> None:
-        self.paddles = {
-            "left": pygame.Rect(10, 215, 10, 50),
-            "right": pygame.Rect(620, 215, 10, 50),
-        }
-        self.score = {"left": 0, "right": 0}
-        self.ball = pygame.Rect(320, 240, 5, 5)
-        self.xVel = -5
-        self.yVel = 0
-        self.bounces = 0
-        self.points = 0
-        self.tick = 0
-
-    def setPaddle(self, side: str, y: int) -> None:
-        """Accept the client's position, clamped to the court."""
-        self.paddles[side].y = max(10, min(self.height - 60, y))
-
-    def bounceOffPaddle(self, side: str) -> bool:
-        """Resolve a paddle collision; return whether the ball was moved."""
-        paddle = self.paddles[side]
-        if not self.ball.colliderect(paddle):
-            return False
-        if side == "left":
-            self.ball.left = paddle.right
-        else:
-            self.ball.right = paddle.left
-        self.xVel *= -1
-        self.yVel = (self.ball.centery - paddle.centery) // 2
-        self.bounces += 1
-        return True
-
-    def resetBall(self, direction: int) -> None:
-        self.ball.topleft = (self.width // 2, self.height // 2)
-        self.xVel = direction * 5
-        self.yVel = 0
+    def __init__(self, left: "Player", right: "Player") -> None:
+        self.paddles: list[Paddle] = [Paddle(pygame.Rect(10, (height >> 1) - 25, 10, 50)),
+                        Paddle(pygame.Rect(width-20, (height >> 1) - 25, 10, 50))]
+        self.players: tuple[Player] = (left, right)
+        self.score: list[int] = [0, 0]
+        self.rematch: list[bool] = [False, False]
+        self.ball: Ball = Ball(pygame.Rect(width >> 1, height >> 1, 5, 5), -5, 0)
+        self.winRecorded: bool = False
+        self.bounce: bool = False
 
     def winner(self) -> str | None:
-        return next((side for side, score in self.score.items() if score >= 5), None)
+        if self.score[0] >= 5:
+            return "left"
+        elif self.score[1] >= 5:
+            return "right"
+        else:
+            return None
 
     def update(self) -> None:
         """Advance physics once; callers serialize this with paddle updates."""
         if self.winner():
+            if not self.winRecorded:
+                if self.score[0] >= 5:
+                    players[self.players[0].username.casefold()]["wins"] += 1
+                elif self.score[1] >= 5:
+                    players[self.players[1].username.casefold()]["wins"] += 1
+                self.winRecorded = True
+            if self.rematch == [True, True]:
+                self.ball.reset(nowGoing="left")
+                self.winRecorded = False
+                self.rematch = [False, False]
+                self.score = [0, 0]
             return
-        self.tick += 1
-        # Substeps prevent a steep bounce from skipping a wall or paddle.
-        steps = max(abs(self.xVel), abs(self.yVel), 1)
-        x, y = float(self.ball.x), float(self.ball.y)
-        for _ in range(steps):
-            x += self.xVel / steps
-            y += self.yVel / steps
-            self.ball.topleft = (round(x), round(y))
-            if self.ball.x > self.width or self.ball.x < 0:
-                scorer = "left" if self.ball.x > self.width else "right"
-                self.score[scorer] += 1
-                self.points += 1
-                self.resetBall(-1 if scorer == "left" else 1)
-                return
 
-            side = "left" if self.xVel < 0 else "right"
-            if self.bounceOffPaddle(side):
-                x = float(self.ball.x)
+        self.rematch = [False, False]
+        self.ball.updatePos()
 
-            if self.ball.top < 10 and self.yVel < 0:
-                self.ball.top = 10
-                y = float(self.ball.y)
-                self.yVel *= -1
-                self.bounces += 1
-            elif self.ball.bottom > self.height - 10 and self.yVel > 0:
-                self.ball.bottom = self.height - 10
-                y = float(self.ball.y)
-                self.yVel *= -1
-                self.bounces += 1
+        # If the ball makes it past the edge of the screen, update score, etc.
+        if self.ball.rect.x > width:
+            self.score[0] += 1
+            self.players[0].info = self.players[1].info = f"score {self.score[0]} {self.score[1]}"
+            self.ball.reset(nowGoing="left")
+        elif self.ball.rect.x < 0:
+            self.score[1] += 1
+            self.players[1].info = self.players[1].info = f"score {self.score[0]} {self.score[1]}"
+            self.ball.reset(nowGoing="right")
 
-    def snapshot(self, ready: bool) -> dict:
-        return {
-            "type": "state",
-            "paddles": {side: list(rect.topleft) for side, rect in self.paddles.items()},
-            "ball": list(self.ball.topleft),
-            "score": dict(self.score),
-            "winner": self.winner(),
-            "ready": ready,
-            "tick": self.tick,
-            "bounces": self.bounces,
-            "points": self.points,
-        }
+        # If the ball hits a paddle
+        if self.ball.rect.colliderect(self.paddles[0]):
+            self.bounce = not self.bounce
+            self.ball.hitPaddle(self.paddles[0].rect.center[1])
+        elif self.ball.rect.colliderect(self.paddles[1].rect):
+            self.bounce = not self.bounce
+            self.ball.hitPaddle(self.paddles[1].rect.center[1])
 
+        # If the ball hits a wall
+        if self.ball.rect.colliderect(topWall) or self.ball.rect.colliderect(bottomWall):
+            self.bounce = not self.bounce
+            self.ball.hitWall()
 
-@dataclass(eq=False)
 class Player:
-    username: str
-    initials: str
-    match: "Match | None" = None
-    side: str | None = None
-
-
-@dataclass
-class Match:
-    number: int
-    players: dict[str, Player]
-    game: Game = field(default_factory=Game)
-    rematch: set[str] = field(default_factory=set)
-    round: int = 1
+    def __init__(self, username: str):
+        self.username: str = username
+        self.game: Game = None
+        self.inGame: bool = False
 
 # The lock protects accounts, matchmaking, and game state across threads.
 players: dict[str, dict] = {}
-clients: dict[str, Player] = {}
+clients: set[str] = set()
 waiting: deque[Player] = deque()
-matches: dict[int, Match] = {}
-nextMatch = 1
+games: set[Game] = set()
 lock = threading.Lock()
-
-def pairWaiting() -> None:
-    global nextMatch
-    while len(waiting) >= 2:
-        left = waiting.popleft()
-        right = waiting.popleft()
-        match = Match(nextMatch, {"left": left, "right": right})
-        matches[nextMatch] = match
-        nextMatch += 1
-        for side, player in match.players.items():
-            player.match, player.side = match, side
 
 def simulate(stopped: threading.Event) -> None:
     deadline = time.monotonic()
     while not stopped.is_set():
         with lock:
-            for match in matches.values():
-                if match.game.winner():
-                    continue
-                match.game.update()
-                winner = match.game.winner()
-                if winner:
-                    username = match.players[winner].username.casefold()
-                    players[username]["wins"] += 1
+            for game in games:
+                game.update()
         deadline += 1 / 60
         stopped.wait(max(0, deadline - time.monotonic()))
         if time.monotonic() - deadline > 1 / 60:
             deadline = time.monotonic()
 
-def register(message: dict) -> Player:
-    username = message.get("username")
-    initials = message.get("initials")
-    password = message.get("password")
-    if message.get("type") != "join":
-        raise ValueError("Enter a username, initials and password to join.")
-    if not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,20}", username):
-        raise ValueError("Username: use 1-20 letters, numbers, underscores or hyphens.")
-    if not isinstance(initials, str) or not re.fullmatch(r"[A-Za-z]{1,3}", initials):
-        raise ValueError("Initials: use 1-3 letters.")
-    if not isinstance(password, str) or not 1 <= len(password) <= 128:
-        raise ValueError("Password: use 1-128 characters.")
-    key = username.casefold()
-    initials = initials.upper()
-    with lock:
-        record = players.get(key)
-    salt = secrets.token_bytes(16) if record is None else record["salt"]
-    # Password hashing must not hold the lock used by the game simulation.
-    passwordHash = hashlib.scrypt(password.encode(), salt=salt, n=2**15, r=8, p=3, maxmem=64 * 1024**2, dklen=32)
-    if record is not None:
-        passwordMatches = hmac.compare_digest(passwordHash, record["password_hash"])
-        if not passwordMatches or record["initials"] != initials:
-            raise ValueError("Incorrect password or initials for that username.")
-    with lock:
-        if key in clients:
-            raise ValueError("That username is already connected.")
-        if players.get(key) is not record:
-            raise ValueError("That username was just registered. Try joining again.")
-        if record is None:
-            record = {"initials": initials, "wins": 0,
-                      "salt": salt, "password_hash": passwordHash}
-            players[key] = record
-        player = Player(key, record["initials"])
-        clients[key] = player
-        waiting.append(player)
-        pairWaiting()
-        return player
-
-def stateFor(player: Player) -> dict:
-    match = player.match
-    if match is None:
-        return {"type": "state", "phase": "waiting", "side": None,
-                "match_id": None, "round": 0,
-                "queue_position": list(waiting).index(player) + 1}
-    state = match.game.snapshot(True)
-    opponent = match.players["right" if player.side == "left" else "left"]
-    state.update(
-        phase="finished" if state["winner"] else "playing",
-        side=player.side, match_id=match.number, round=match.round,
-        you_ready=player.side in match.rematch,
-        opponent_ready=opponent.side in match.rematch,
-        opponent=opponent.username,
-        players={side: {"username": p.username, "initials": p.initials}
-                 for side, p in match.players.items()},
-    )
-    return state
-
-def updatePlayer(player: Player, message: dict) -> dict:
-    if message.get("type") != "update":
-        raise ValueError("Expected a player update.")
-    if type(message.get("y")) is not int or type(message.get("play_again")) is not bool:
-        raise ValueError("Invalid player update.")
-    with lock:
-        match = player.match
-        # Ignore input from a previous match or round, including stale rematch clicks.
-        if (match is not None and message.get("match_id") == match.number
-                and message.get("round") == match.round):
-            if match.game.winner():
-                if message["play_again"]:
-                    match.rematch.add(player.side)
-                if len(match.rematch) == 2:
-                    match.game = Game()
-                    match.rematch.clear()
-                    match.round += 1
-            else:
-                match.game.setPaddle(player.side, message["y"])
-        return stateFor(player)
-
-def removePlayer(player: Player) -> None:
-    with lock:
-        clients.pop(player.username.casefold(), None)
-        if player in waiting:
-            waiting.remove(player)
-        match = player.match
-        if match is not None:
-            matches.pop(match.number, None)
-            for other in match.players.values():
-                other.match, other.side = None, None
-                if other is not player:
-                    waiting.append(other)
-        pairWaiting()
+def pairWaiting() -> None:
+    while len(waiting) >= 2:
+        left = waiting.popleft()
+        right = waiting.popleft()
+        game = Game(left, right)
+        game.player = (left, right)
+        games.add(game)
+        left.game = right.game = game
 
 def handleClient(conn: socket.socket) -> None:
+    clock = pygame.time.Clock()
     player = None
     try:
-        # A recorded join message cannot be reused on another connection.
-        nonce = secrets.token_hex(16)
-        sendMessage(conn, {"type": "challenge", "nonce": nonce})
-        join = receiveMessage(conn)
-        if join.get("nonce") != nonce:
-            raise ValueError("Invalid join challenge.")
-        player = register(join)
-        sendMessage(conn, {"type": "hello", "width": Game.width, "height": Game.height,
-                            "username": player.username, "initials": player.initials})
+        user = receiveMessage(conn)
+        username = user["username"]
+        initials = user["initials"]
+        password = user["password"]
+        key = username.casefold()
+        with lock:
+            record = players.get(key)
+        if record is not None:
+            if password != record["password"] or record["initials"] != initials:
+                raise ValueError("Incorrect password or initials for that username.")
+        with lock:
+            if key in clients:
+                raise ValueError("That username is already connected.")
+            if record is None:
+                record = {"username": username, "initials": initials, "password": password, "wins": 0}
+                players[key] = record
+            player = Player(username)
+            clients.add(key)
+            waiting.append(player)
+            pairWaiting()
+        sendMessage(conn, {"w": width, "h": height})
+        receiveMessage(conn)
         while True:
-            sendMessage(conn, updatePlayer(player, receiveMessage(conn)))
+            try:
+                if player.game:
+                    if not player.inGame:
+                        player.inGame = True
+                        if player == player.game.players[0]:
+                            sendMessage(conn, {"side": "left", "opp": player.game.players[1].username})
+                        else:
+                            sendMessage(conn, {"side": "right", "opp": player.game.players[0].username})
+                        receiveMessage(conn)
+                        continue
+                    win = player.game.winner()
+                    if win:
+                        sendMessage(conn, {"winner": win, "rematch": player.game.rematch[1 if player == player.game.players[0] else 0]})
+                        if receiveMessage(conn)["again"]: # play again
+                            player.game.rematch[0 if player == player.game.players[0] else 1] = True
+                    else:
+                        if player == player.game.players[0]:
+                            sendMessage(conn, {"oppPos": player.game.paddles[1].rect.y, "ballx": player.game.ball.rect.x, "bally": player.game.ball.rect.y, "score": player.game.score, "bounce": player.game.bounce})
+                            player.game.paddles[0].rect.y = receiveMessage(conn)["pos"]
+                        else:
+                            sendMessage(conn, {"oppPos": player.game.paddles[0].rect.y, "ballx": player.game.ball.rect.x, "bally": player.game.ball.rect.y, "score": player.game.score, "bounce": player.game.bounce})
+                            player.game.paddles[1].rect.y = receiveMessage(conn)["pos"]
+                        player.info = "none"
+                else:
+                    if player.inGame:
+                        player.inGame = False
+                    sendMessage(conn, {"message": "wait"})
+                    receiveMessage(conn)
+                clock.tick(60)
+            except AttributeError: # game deleted because opponenet disconnected
+                pass
     except ValueError as error:
         try:
-            sendMessage(conn, {"type": "error", "message": str(error)})
+            sendMessage(conn, {"error": str(error)})
         except OSError:
             pass
     except (OSError, EOFError):
         pass
     finally:
         if player is not None:
-            removePlayer(player)
+            with lock:
+                clients.discard(player.username.casefold())
+                if player in waiting:
+                    waiting.remove(player)
+                if player.game is not None:
+                    games.discard(player.game)
+                    if player == player.game.player[0]:
+                        player.game.players[1].game = None
+                        player.game.players[1].inGame = False
+                        waiting.append(player.game.players[1])
+                    else:
+                        player.game.players[0].game = None
+                        player.game.players[0].inGame = False
+                        waiting.append(player.game.players[0])
+                pairWaiting()
         conn.close()
-
 
 def leaderboardPage() -> bytes:
     with lock:
@@ -336,14 +263,20 @@ class LeaderboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(content)
 
+    def log_message(self, format, *args) -> None:
+        pass
+
 def serve() -> None:
     stopped = threading.Event()
+
     leaderboard = ThreadingHTTPServer((ip, leaderboardPort), LeaderboardHandler)
     threading.Thread(target=leaderboard.serve_forever, daemon=True).start()
+
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.bind((ip, gamePort))
     server.listen()
     server.settimeout(0.25)
+
     simulation = threading.Thread(target=simulate, args=(stopped,), daemon=True)
     simulation.start()
     try:
@@ -358,7 +291,6 @@ def serve() -> None:
     finally:
         stopped.set()
         leaderboard.shutdown()
-        simulation.join()
 
 if __name__ == "__main__":
     try:
