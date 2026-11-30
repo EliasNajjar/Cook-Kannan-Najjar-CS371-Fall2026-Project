@@ -17,20 +17,19 @@ from assets.code.helperCode import *
 # Shared key for the LAN demo. Anyone with the client has access to this key.
 FERNET = Fernet(b"xpg5hCKM6RP-Fxp71EQymasFcJ4gsZL-RkpaEwPUCiw=")
 
-# Author: Elias Najjar
-# Purpose: Convert a message to JSON, encrypt it with Fernet, and send it.
-# Pre: client is connected, message is JSON serializable,
-#      and FERNET is initialized with the shared key.
-# Post: The encrypted message is submitted to the socket for sending.
+# Author: <Who wrote this method>
+# Purpose: encode and send message to the server
+# Pre: can be used anytime but expects the server to be receiving a message
+# Post: server receives the message and does what it needs to with it
 def sendMessage(client: socket.socket, message: dict) -> None:
-    client.send(FERNET.encrypt(json.dumps(message).encode())) # encode and send fernet encrypted message to server
+    client.send(FERNET.encrypt(json.dumps(message).encode()))
 
-# Author: Elias Najjar
-# Purpose: Receive a message from the server, decrypt it with Fernet, and return the decoded JSON object.
-# Pre: client is connected and FERNET is initialized with the shared key.
-# Post: The decrypted and loaded dict object is returned.
-def receiveMessage(conn: socket.socket) -> dict:
-    data = conn.recv(8192) # receive data
+# Author: <Who wrote this method>
+# Purpose: receive and decode message from the server
+# Pre: can be used anytime but expects the server to be sending a message
+# Post: client receives the message and does what it needs to with it
+def receiveMessage(client: socket.socket) -> dict:
+    data = client.recv(8192) # receive data
     if not data: # connection closed and no unread bytes
         raise EOFError("Server or player disconnected")
     try:
@@ -51,20 +50,20 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
     pygame.init()
 
     WHITE = (255, 255, 255)
-    clock = pygame.time.Clock()
+    clock = pygame.time.Clock() # clock to set frame rate
     scoreFont = pygame.font.Font("./assets/fonts/pong-score.ttf", 32)
     winFont = pygame.font.Font("./assets/fonts/visitor.ttf", 24)
     pointSound = pygame.mixer.Sound("./assets/sounds/point.wav")
     bounceSound = pygame.mixer.Sound("./assets/sounds/bounce.wav")
 
     # Create the game window and graphics
-
     screen = pygame.display.set_mode((screenWidth, screenHeight))
     pygame.display.set_caption(f"Pong - {username}")
     centerLine = []
     for i in range(0, screenHeight, 10):
         centerLine.append(pygame.Rect((screenWidth >> 1)-5,i,5,5))
 
+    # Create game objects
     paddleHeight = 50
     paddleWidth = 10
     paddleStartPosY = (screenHeight >> 1)-(paddleHeight >> 1)
@@ -82,15 +81,19 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
         screen.blit(surface, surface.get_rect(center=(screenWidth >> 1, y)))
 
     score: list[int] = [0, 0]
-    opponent: str = ""
     side: str = "left"
-    ready: bool = False
-    move = 0
-    prevBounce = False
+    ready: bool = False # ready for rematch
+    move: int = 0 # moving up or down
+    prevBounce: bool = False # play bounce sound when changed from server
+
+    playerPaddle: Paddle
+    oppPaddle: Paddle
+    leftUser: str
+    rightUser: str
 
     try:
         while True:
-            # Handle closing the window and clicking the rematch button
+            # Handle closing the window, clicking the rematch button, and movement
             clicked = False
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
@@ -113,33 +116,48 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
 
             state = receiveMessage(client)
 
-            if state.get("message"):
+            if state.get("message"): # waiting state
                 leftPaddle.rect.y = paddleStartPosY
                 rightPaddle.rect.y = paddleStartPosY
                 score = [0, 0]
                 centered("Waiting for opponent", winFont, screenHeight - 35)
-                sendMessage(client, {"ignore": None})
-            elif state.get("side"):
+                sendMessage(client, {"ignore": None}) # ignored message, alternate messages to syncronize
+
+            elif state.get("side"): # game starting, get side and opponent
                 side = state["side"]
-                opponent = state["opp"]
-                sendMessage(client, {"ignore": None})
-            elif state.get("oppPos"):
-                ready = False
-                (rightPaddle if side == "left" else leftPaddle).rect.y = state["oppPos"]
+                if side == "left":
+                    playerPaddle = leftPaddle
+                    oppPaddle = rightPaddle
+                    leftUser = username
+                    rightUser = state["opp"]
+                else:
+                    playerPaddle = rightPaddle
+                    oppPaddle = leftPaddle
+                    leftUser = state["opp"]
+                    rightUser = username
+                sendMessage(client, {"ignore": None}) # ignored
+
+            elif state.get("oppPos"): # in game, update game
+                ready = False # ensure ready for rematch is False
+                oppPaddle.rect.y = state["oppPos"]
                 ball.x = state["ballx"]
                 ball.y = state["bally"]
-                if state["score"] != score:
+                if state["score"] != score: # score changed
                     score = state["score"]
                     pointSound.play()
-                if state["bounce"] != prevBounce:
+                if state["bounce"] != prevBounce: # bounce changed means bounce occured
                     bounceSound.play()
                     prevBounce = state["bounce"]
-                surface = winFont.render(username if side == "left" else opponent, False, WHITE, (0, 0, 0))
+
+                # left username
+                surface = winFont.render(leftUser, False, WHITE, (0, 0, 0))
                 screen.blit(surface, surface.get_rect(center=(screenWidth >> 2, 88)))
-                surface = winFont.render(opponent if side == "left" else username, False, WHITE, (0, 0, 0))
+                # right username
+                surface = winFont.render(rightUser, False, WHITE, (0, 0, 0))
                 screen.blit(surface, surface.get_rect(center=(3 * screenWidth >> 2, 88)))
+
                 pygame.draw.rect(screen, WHITE, ball)
-                playerPaddle = (leftPaddle if side == "left" else rightPaddle)
+
                 if move > 0:
                     if playerPaddle.rect.bottomleft[1] < screenHeight-10:
                         playerPaddle.rect.y += playerPaddle.speed
@@ -149,38 +167,45 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
                 for rect in centerLine:
                     pygame.draw.rect(screen, WHITE, rect)
                 sendMessage(client, {"pos": playerPaddle.rect.y})
-            elif state.get("winner"):
+            elif state.get("winner"): # game over, display winner
                 leftPaddle.rect.y = paddleStartPosY
                 rightPaddle.rect.y = paddleStartPosY
                 won = state["winner"] == side
-                score[0 if state["winner"] == "left" else 1] = 5
+                score[state["winner"] == "right"] = 5 # 0 for left, 1 for right
+
                 centered("You win!" if won else "Opponent wins!", winFont, (screenHeight >> 1) - 25)
-                surface = winFont.render(username if side == "left" else opponent, False, WHITE, (0, 0, 0))
+
+                surface = winFont.render(leftUser, False, WHITE, (0, 0, 0))
                 screen.blit(surface, surface.get_rect(center=(screenWidth >> 2, 88)))
-                surface = winFont.render(opponent if side == "left" else username, False, WHITE, (0, 0, 0))
+                surface = winFont.render(rightUser, False, WHITE, (0, 0, 0))
                 screen.blit(surface, surface.get_rect(center=(3 * screenWidth >> 2, 88)))
-                ready = ready or clicked
-                pygame.draw.rect(screen, (65, 85, 95) if ready else (30, 125, 95), button, border_radius=6)
+
+                # rematch
+                ready = ready or clicked # ready if previously ready or clicked player again
+                pygame.draw.rect(screen, (65, 85, 95) if ready else (30, 125, 95), button, border_radius=6) # button background, green if not pressed, gray if pressed
                 label = winFont.render("Ready!" if ready else "Play Again", False, WHITE)
                 screen.blit(label, label.get_rect(center=button.center))
-                if ready and state["rematch"]:
-                    centered("Starting next game", winFont, button.bottom + 26)
-                elif ready:
-                    centered("Waiting for opponent", winFont, button.bottom + 26)
-                elif state["rematch"]:
-                    centered("Opponent wants to play again.", winFont, button.bottom + 26)
-                else:
-                    centered("Both players must click to restart.", winFont, button.bottom + 26)
-                sendMessage(client, {"again": ready})
+                if ready:
+                    if state["rematch"]: # both ready
+                        rematchStatus = "Starting next game"
+                    else: # only you ready
+                        rematchStatus = "Waiting for opponent"
+                elif state["rematch"]: # only opponent ready
+                    rematchStatus = "Opponent wants to play again"
+                else: # neither ready
+                    rematchStatus = "Both players must click to restart"
+                centered(rematchStatus, winFont, button.bottom + 26)
+                sendMessage(client, {"again": ready}) # send whether ready or not
             else:
                 raise ValueError("Unexpected message from server")
 
+            # draw objects
             pygame.draw.rect(screen, WHITE, leftPaddle)
             pygame.draw.rect(screen, WHITE, rightPaddle)
             updateScore(score[0], score[1], screen, WHITE, scoreFont)
 
             pygame.display.update()
-            clock.tick(60)
+            clock.tick(60) # max at 60 fps
     finally:
         # Close the network connection and release the Pygame resources.
         client.close()
@@ -199,26 +224,27 @@ def joinServer(ip: str, port: str, username: str, initials: str, password: str, 
     if len(username) == 0 or len(initials) == 0 or len(password) == 0:
         errorLabel.config(text="All fields are required")
         return
+
     client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     client.settimeout(5)
+
     try:
         client.connect((ip, int(port)))
 
         # Send small messages promptly, need gameplay to be responsive
-
         client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        sendMessage(client, {"username": username, "initials": initials, "password": password})
-        hello = receiveMessage(client)
+        sendMessage(client, {"username": username, "initials": initials, "password": password}) # send sign in info
+        hello = receiveMessage(client) # get width and height or error
         if hello.get("error"):
             errorLabel.config(text=str(hello["error"]))
             return
-        sendMessage(client, {"ignore": None})
+        sendMessage(client, {"ignore": None}) # ignored
     except (OSError, ValueError, EOFError, OverflowError) as error:
         client.close()
-        errorLabel.config(text=str(error))
+        errorLabel.config(text=str(error)) # display error message
         return
 
-    # Hide the login window and start the game loop with the server-provided screen dimensions and username.  The game loop will handle closing the window when the game is over.
+    # Hide the login window and start the game loop.
     app.withdraw()
     try:
         playGame(hello["w"], hello["h"], username, client)
@@ -244,15 +270,16 @@ def startScreen() -> None:
     entries = {}
     for row, (label, default) in enumerate((("Server IP", "127.0.0.1"), ("Server Port", "65432"),
                                             ("Username", ""), ("Initials", ""), ("Password", "")), 1):
-        tk.Label(text=label + ":").grid(column=0, row=row, sticky="W", padx=8, pady=5)
-        entry = tk.Entry(app, show="*" if label == "Password" else "")
-        entry.insert(0, default)
-        entry.grid(column=1, row=row)
-        entries[label] = entry
+        tk.Label(text=label + ":").grid(column=0, row=row, sticky="W", padx=8, pady=5) # create label
+        entry = tk.Entry(app, show="*" if label == "Password" else "") # create entry box, show *s for password
+        entry.insert(0, default) # set default input
+        entry.grid(column=1, row=row) # set row
+        entries[label] = entry # get reference to entry
 
-    errorLabel = tk.Label(text="")
+    errorLabel = tk.Label(text="") # label for errors
     errorLabel.grid(column=0, row=7, columnspan=2)
 
+    # join button that calls joinServer() with entry inputs
     tk.Button(text="Join", command=lambda: joinServer(entries["Server IP"].get(), entries["Server Port"].get(),
                                                       entries["Username"].get(), entries["Initials"].get(),
                                                       entries["Password"].get(), errorLabel, app)
