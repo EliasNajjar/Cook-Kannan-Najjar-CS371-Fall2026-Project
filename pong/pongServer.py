@@ -29,14 +29,14 @@ height = 480
 topWall = pygame.Rect(-10,0,width+20, 10)
 bottomWall = pygame.Rect(-10, height-10, width+20, 10)
 
-# Author: <Who wrote this method>
+# Author: Elias Najjar
 # Purpose: encode and send message to the client conn
 # Pre: can be used anytime but expects the client to be receiving a message
 # Post: client receives the message and does what it needs to with it
 def sendMessage(conn: socket.socket, message: dict) -> None:
     conn.send(FERNET.encrypt(json.dumps(message).encode()))
 
-# Author: <Who wrote this method>
+# Author: Elias Najjar
 # Purpose: receive and decode message from the client conn
 # Pre: can be used anytime but expects the client to be sending a message
 # Post: server receives the message and does what it needs to with it
@@ -51,7 +51,7 @@ def receiveMessage(conn: socket.socket) -> dict:
     return json.loads(payload) # load and return dict
 
 class Game:
-    # Author: <Who wrote this method>
+    # Author: Hayden Cook
     # Purpose: initialize objects in the Game class
     # Pre: Game object is created when waiting has 2 or more people and they are assigned to it
     # Post: the game will be run in simulate() and the game data will be accessed in handleClient()
@@ -65,7 +65,7 @@ class Game:
         self.recordWin: bool = True # whether win has been recorded or win counter needs to be increased
         self.bounce: bool = False # switches to tell client when there was a bounce so it plays a sound
 
-    # Author: <Who wrote this method>
+    # Author: Hayden Cook
     # Purpose: return the side that won or empty string if game is not over
     # Pre: called when different things will happen depending on if the game is over
     # Post: tells whether or not to update paddle and ball positions and client
@@ -77,7 +77,7 @@ class Game:
         else: # game still ongoing
             return ""
 
-    # Author: <Who wrote this method>
+    # Author: Hayden Cook, Mohandass Kannan, and Elias Najjar
     # Purpose: record wins, check for rematch, and advance game physics
     # Pre: called for every game every frame to update game state
     # Post: if necessary, a user is accredited a win, a rematch is executed, and ball positions update
@@ -115,7 +115,7 @@ class Game:
             self.ball.hitWall()
 
 class Player:
-    # Author: <Who wrote this method>
+    # Author: Elias Najjar
     # Purpose: initialize objects in the Player class
     # Pre: Player object is created when a user joins and is assigned to that user
     # Post: the player state is used to communicate with the client and update based on opponent
@@ -130,7 +130,7 @@ waiting: deque[Player] = deque() # players waiting for a match
 games: set[Game] = set() # set of active games to be updated
 lock = threading.Lock() # so that global objects are not changed by multiple threads at once
 
-# Author: <Who wrote this method>
+# Author: Mohandass Kannan
 # Purpose: advance every game
 # Pre: this function is threaded once so that games run while clients are handled
 # Post: every game in games is updated to the next frame for communication with their clients
@@ -153,7 +153,7 @@ def simulate() -> None:
                     game.update()
             pendingSeconds -= stepSeconds
 
-# Author: <Who wrote this method>
+# Author: Mohandass Kannan
 # Purpose: pair waiting players
 # Pre: called when a player is added to waiting, when they join or when their opponent leaves
 # Post: creates game object with the players and tells the players they are in the game
@@ -165,7 +165,7 @@ def pairWaiting() -> None:
         games.add(game) # add to games set
         left.game = right.game = game # assign players their game
 
-# Author: <Who wrote this method>
+# Author: Hayden Cook, Mohandass Kannan, and Elias Najjar
 # Purpose: handle client while it is active
 # Pre: threaded for each client as soon as they connect
 # Post: handles player's game, opponent, and other globals when they leave
@@ -244,7 +244,7 @@ def handleClient(conn: socket.socket) -> None:
                 pairWaiting()
         conn.close()
 
-# Author: <Who wrote this method>
+# Author: Hayden Cook and Mohandass Kannan
 # Purpose: handle http requests for leaderboard
 # Pre: called when server starts so the learderboard is available immediately
 # Post: leaderboard is hosted as long as the server is running and updates live
@@ -305,7 +305,7 @@ class LeaderboardHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args) -> None:
         pass
 
-# Author: <Who wrote this method>
+# Author: Elias Najjar
 # Purpose: initialize server and sendoff incoming clients
 # Pre: called when the program runs
 # Post: clients are threaded to handleClient function

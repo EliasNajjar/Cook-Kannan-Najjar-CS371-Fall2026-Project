@@ -18,14 +18,14 @@ from assets.code.helperCode import *
 # Shared key for the LAN demo. Anyone with the client has access to this key.
 FERNET = Fernet(b"xpg5hCKM6RP-Fxp71EQymasFcJ4gsZL-RkpaEwPUCiw=")
 
-# Author: <Who wrote this method>
+# Author: Elias Najjar
 # Purpose: encode and send message to the server
 # Pre: can be used anytime but expects the server to be receiving a message
 # Post: server receives the message and does what it needs to with it
 def sendMessage(client: socket.socket, message: dict) -> None:
     client.send(FERNET.encrypt(json.dumps(message).encode()))
 
-# Author: <Who wrote this method>
+# Author: Elias Najjar
 # Purpose: receive and decode message from the server
 # Pre: can be used anytime but expects the server to be sending a message
 # Post: client receives the message and does what it needs to with it
@@ -39,7 +39,7 @@ def receiveMessage(client: socket.socket) -> dict:
         raise ValueError("Invalid encrypted message") from error
     return json.loads(payload) # load and return dict
 
-# Author: Mohandass Kannan, Hayden Cook, and Elias Najjar
+# Author: Hayden Cook, Mohandass Kannan, and Elias Najjar
 # Purpose: Handle player input and display gameplay using server updates.
 # Pre: The server has accepted the player, client and stream are open,
 #      screen dimensions are valid, and required assets are available.
@@ -221,7 +221,7 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
         pygame.quit()
 
 
-# Author: Elias Najjar
+# Author: Hayden Cook and Elias Najjar
 # Purpose: Connect to the server, submit player information, and start the game.
 # Pre: errorLabel and app are valid Tkinter objects, and connection information
 #      and player details are provided as strings.
