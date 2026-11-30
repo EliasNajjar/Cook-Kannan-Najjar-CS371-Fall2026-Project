@@ -8,7 +8,7 @@ Hayden Cook, hwco227@uky.edu
 
 ## Versioning
 
-Github Link: https://github.com/EliasNajjar/Kannan-Najjar-CS371-Fall2026-Project
+Github Link: https://github.com/EliasNajjar/Cook-Kannan-Najjar-CS371-Fall2026-Project
 
 ## Install Instructions
 
@@ -23,13 +23,13 @@ python -m pip install -r requirements.txt
 From the project directory, start the server:
 
 ```sh
-python -B pong/pongServer.py --leaderboard-port 8080
+python pong/pongServer.py
 ```
 
 Start a client on each player's computer (or two clients locally):
 
 ```sh
-python -B pong/pongClient.py
+python pong/pongClient.py
 ```
 
 Enter the server's IP address, game port `65432`, a username, and one to three
@@ -45,8 +45,7 @@ Close the game window to leave. The remaining player returns to matchmaking.
 With the example command, open `http://127.0.0.1:8080/leaderboard` on the server
 computer to see the leaderboard. For LAN access, use the server's IP address
 and make TCP port `8080` reachable. The leaderboard resets when the server
-restarts. The default HTTP port is `80` when `--leaderboard-port` is omitted.
-Use `--port` to change the game port and enter that port in each client.
+restarts.
 
 ## Client and server responsibilities
 
