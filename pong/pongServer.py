@@ -320,21 +320,42 @@ def leaderboardPage() -> bytes:
     if not rows:
         rows = '<tr><td colspan="4">No players yet. Join a game to get started.</td></tr>'
     return ("""<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="5"><title>Pong Leaderboard</title>
-<style>
-body{background:#10151e;color:#edf3ff;font-family:system-ui,sans-serif;margin:0;padding:40px 20px}
-main{max-width:800px;margin:auto}h1{font-size:2.5rem;margin-bottom:8px}
-p{color:#afbdd3}table{width:100%;border-collapse:collapse;background:#192232;margin-top:30px}
-th,td{text-align:left;padding:16px;border-bottom:1px solid #334056}
-th{color:#89e2cb}footer{margin-top:24px;color:#afbdd3;font-size:.9rem}
-</style></head><body><main><h1>Pong Leaderboard</h1>
-<p>Total matches won. Updates every five seconds.</p>
-<table><thead><tr><th>Rank</th><th>Initials</th><th>Username</th><th>Wins</th></tr></thead>
-<tbody>""" + rows + """</tbody></table>
-<footer>Scores are held in memory and reset when the server restarts.</footer>
-</main></body></html>""").encode()
+                <html lang="en">
+                    <head>
+                        <meta charset="utf-8">
+                        <meta name="viewport" content="width=device-width, initial-scale=1">
+                        <meta http-equiv="refresh" content="5">
+                        <title>Pong Leaderboard</title>
+                        <style>
+                            body{background:#10151e;color:#edf3ff;font-family:system-ui,sans-serif;margin:0;padding:40px 20px}
+                            main{max-width:800px;margin:auto}
+                            h1{font-size:2.5rem;margin-bottom:8px}
+                            p{color:#afbdd3}
+                            table{width:100%;border-collapse:collapse;background:#192232;margin-top:30px}
+                            th,td{text-align:left;padding:16px;border-bottom:1px solid #334056}
+                            th{color:#89e2cb}
+                            footer{margin-top:24px;color:#afbdd3;font-size:.9rem}
+                        </style>
+                    </head>
+                    <body>
+                        <main>
+                            <h1>Pong Leaderboard</h1>
+                            <p>Total matches won. Updates every five seconds.</p>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Rank</th>
+                                        <th>Initials</th>
+                                        <th>Username</th>
+                                        <th>Wins</th>
+                                    </tr>
+                                </thead>
+                                <tbody>""" + rows + """</tbody>
+                            </table>
+                            <footer>Scores are held in memory and reset when the server restarts.</footer>
+                        </main>
+                    </body>
+                </html>""").encode()
 
 
 class LeaderboardHandler(BaseHTTPRequestHandler):
