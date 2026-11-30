@@ -8,6 +8,7 @@
 import socket
 import threading
 import json
+from time import perf_counter
 from cryptography.fernet import Fernet, InvalidToken
 from collections import deque
 from html import escape
@@ -134,12 +135,23 @@ lock = threading.Lock() # so that global objects are not changed by multiple thr
 # Pre: this function is threaded once so that games run while clients are handled
 # Post: every game in games is updated to the next frame for communication with their clients
 def simulate() -> None:
-    clock = pygame.time.Clock() # clock to set frame rate
+    clock = pygame.time.Clock()
+    physicsRate = 60
+    stepSeconds = 1 / physicsRate
+    pendingSeconds = 0.0
+    lastUpdateTime = perf_counter()
     while True:
-        with lock:
-            for game in games: # for every game
-                game.update() # update game
-        clock.tick(60) # max at 60 fps
+        clock.tick(physicsRate)
+        updateTime = perf_counter()
+        pendingSeconds += updateTime - lastUpdateTime
+        lastUpdateTime = updateTime
+
+        # Catch up in small steps so a slow loop still checks collisions along the way.
+        while pendingSeconds >= stepSeconds:
+            with lock:
+                for game in games:
+                    game.update()
+            pendingSeconds -= stepSeconds
 
 # Author: <Who wrote this method>
 # Purpose: pair waiting players

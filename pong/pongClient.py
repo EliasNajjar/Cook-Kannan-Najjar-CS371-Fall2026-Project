@@ -10,6 +10,7 @@ import tkinter as tk
 import sys
 import socket
 import json
+from time import perf_counter
 from cryptography.fernet import Fernet, InvalidToken
 
 from assets.code.helperCode import *
@@ -67,6 +68,7 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
     paddleHeight = 50
     paddleWidth = 10
     paddleStartPosY = (screenHeight >> 1)-(paddleHeight >> 1)
+    playerPaddleY = float(paddleStartPosY)
     leftPaddle = Paddle(pygame.Rect(10,paddleStartPosY, paddleWidth, paddleHeight))
     rightPaddle = Paddle(pygame.Rect(screenWidth-20, paddleStartPosY, paddleWidth, paddleHeight))
     ball = pygame.Rect(screenWidth >> 1, screenHeight >> 1, 5, 5)
@@ -92,6 +94,7 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
     rightUser: str
 
     try:
+        lastUpdateTime = perf_counter()
         while True:
             # Handle closing the window, clicking the rematch button, and movement
             clicked = False
@@ -115,8 +118,12 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
             screen.fill((0, 0, 0))
 
             state = receiveMessage(client)
+            updateTime = perf_counter()
+            elapsedSeconds = updateTime - lastUpdateTime
+            lastUpdateTime = updateTime
 
             if state.get("message"): # waiting state
+                playerPaddleY = float(paddleStartPosY)
                 leftPaddle.rect.y = paddleStartPosY
                 rightPaddle.rect.y = paddleStartPosY
                 score = [0, 0]
@@ -135,6 +142,7 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
                     oppPaddle = leftPaddle
                     leftUser = state["opp"]
                     rightUser = username
+                playerPaddleY = float(playerPaddle.rect.y)
                 sendMessage(client, {"ignore": None}) # ignored
 
             elif state.get("oppPos"): # in game, update game
@@ -158,16 +166,17 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
 
                 pygame.draw.rect(screen, WHITE, ball)
 
-                if move > 0:
-                    if playerPaddle.rect.bottomleft[1] < screenHeight-10:
-                        playerPaddle.rect.y += playerPaddle.speed
-                elif move < 0:
-                    if playerPaddle.rect.topleft[1] > 10:
-                        playerPaddle.rect.y -= playerPaddle.speed
+                if move:
+                    direction = 1 if move > 0 else -1
+                    # Convert the original pixels per frame at 60 FPS to pixels per second.
+                    playerPaddleY += direction * playerPaddle.speed * 60 * elapsedSeconds
+                    playerPaddleY = max(10, min(playerPaddleY, screenHeight - 10 - paddleHeight))
+                    playerPaddle.rect.y = round(playerPaddleY)
                 for rect in centerLine:
                     pygame.draw.rect(screen, WHITE, rect)
                 sendMessage(client, {"pos": playerPaddle.rect.y})
             elif state.get("winner"): # game over, display winner
+                playerPaddleY = float(paddleStartPosY)
                 leftPaddle.rect.y = paddleStartPosY
                 rightPaddle.rect.y = paddleStartPosY
                 won = state["winner"] == side
