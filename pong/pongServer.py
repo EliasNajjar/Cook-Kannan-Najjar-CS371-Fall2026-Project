@@ -30,9 +30,18 @@ ip = "0.0.0.0"
 gamePort = 65432
 leaderboardPort = 80
 
+# Author: Elias Najjar
+# Purpose: Convert a message to JSON, encrypt it with Fernet, and send it.
+# Pre: client is connected, message is JSON serializable,
+#      and FERNET is initialized with the shared key.
+# Post: The encrypted message is submitted to the socket for sending.
 def sendMessage(conn: socket.socket, message: dict) -> None:
     conn.send(FERNET.encrypt(json.dumps(message).encode())) # encode and send fernet encrypted message to conn
 
+# Author: Elias Najjar
+# Purpose: Receive a message from the server, decrypt it with Fernet, and return the decoded JSON object.
+# Pre: client is connected and FERNET is initialized with the shared key.
+# Post: The decrypted and loaded dict object is returned.
 def receiveMessage(conn: socket.socket) -> dict:
     return json.loads(FERNET.decrypt(conn.recv(MAX_LEN))) # return decrypted and loaded dict object from conn
 
