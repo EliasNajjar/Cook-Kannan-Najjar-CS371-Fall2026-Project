@@ -8,7 +8,7 @@ Hayden Cook, hwco227@uky.edu
 
 ## Versioning
 
-Github Link: https://github.com/EliasNajjar/Kannan-Najjar-CS371-Fall2026-Project
+Github Link: https://github.com/EliasNajjar/Cook-Kannan-Najjar-CS371-Fall2026-Project
 
 ## Install Instructions
 
