@@ -16,7 +16,6 @@ from assets.code.helperCode import *
 
 # Shared key for the LAN demo. Anyone with the client has access to this key.
 FERNET = Fernet(b"xpg5hCKM6RP-Fxp71EQymasFcJ4gsZL-RkpaEwPUCiw=")
-MAX_LEN = 8192
 
 # Author: Elias Najjar
 # Purpose: Convert a message to JSON, encrypt it with Fernet, and send it.
@@ -30,18 +29,15 @@ def sendMessage(client: socket.socket, message: dict) -> None:
 # Purpose: Receive a message from the server, decrypt it with Fernet, and return the decoded JSON object.
 # Pre: client is connected and FERNET is initialized with the shared key.
 # Post: The decrypted and loaded dict object is returned.
-def receiveMessage(client: socket.socket) -> dict:
-    data = client.recv(MAX_LEN) # return decrypted and loaded dict object from conn
-    if not data:
+def receiveMessage(conn: socket.socket) -> dict:
+    data = conn.recv(8192) # receive data
+    if not data: # connection closed and no unread bytes
         raise EOFError("Server or player disconnected")
     try:
-        payload = FERNET.decrypt(data)
-    except InvalidToken as error:
+        payload = FERNET.decrypt(data) # decrypt data
+    except InvalidToken as error: # if invalid fernet token
         raise ValueError("Invalid encrypted message") from error
-    message = json.loads(payload)
-    if not isinstance(message, dict):
-        raise ValueError("Expected a JSON object")
-    return message
+    return json.loads(payload) # load and return dict
 
 # Author: Mohandass Kannan, Hayden Cook, and Elias Najjar
 # Purpose: Handle player input and display gameplay using server updates.
@@ -67,15 +63,15 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
     pygame.display.set_caption(f"Pong - {username}")
     centerLine = []
     for i in range(0, screenHeight, 10):
-        centerLine.append(pygame.Rect((screenWidth/2)-5,i,5,5))
+        centerLine.append(pygame.Rect((screenWidth >> 1)-5,i,5,5))
 
     paddleHeight = 50
     paddleWidth = 10
-    paddleStartPosY = (screenHeight/2)-(paddleHeight/2)
+    paddleStartPosY = (screenHeight >> 1)-(paddleHeight >> 1)
     leftPaddle = Paddle(pygame.Rect(10,paddleStartPosY, paddleWidth, paddleHeight))
     rightPaddle = Paddle(pygame.Rect(screenWidth-20, paddleStartPosY, paddleWidth, paddleHeight))
-    ball = pygame.Rect(screenWidth // 2, screenHeight // 2, 5, 5)
-    button = pygame.Rect(screenWidth // 2 - 110, screenHeight // 2 + 45, 220, 46)
+    ball = pygame.Rect(screenWidth >> 1, screenHeight >> 1, 5, 5)
+    button = pygame.Rect((screenWidth >> 1) - 110, (screenHeight >> 1) + 45, 220, 46)
 
     # Author: Mohandass Kannan
     # Purpose: Draw text horizontally centered at the specified vertical position.
@@ -83,7 +79,7 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
     # Post: The rendered text is drawn onto screen, ready for display.
     def centered(text, font, y, color=WHITE):
         surface = font.render(text, False, color, (0, 0, 0))
-        screen.blit(surface, surface.get_rect(center=(screenWidth // 2, y)))
+        screen.blit(surface, surface.get_rect(center=(screenWidth >> 1, y)))
 
     score: list[int] = [0, 0]
     opponent: str = ""
@@ -139,9 +135,9 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
                     bounceSound.play()
                     prevBounce = state["bounce"]
                 surface = winFont.render(username if side == "left" else opponent, False, WHITE, (0, 0, 0))
-                screen.blit(surface, surface.get_rect(center=(screenWidth // 4, 88)))
+                screen.blit(surface, surface.get_rect(center=(screenWidth >> 2, 88)))
                 surface = winFont.render(opponent if side == "left" else username, False, WHITE, (0, 0, 0))
-                screen.blit(surface, surface.get_rect(center=(3 * screenWidth // 4, 88)))
+                screen.blit(surface, surface.get_rect(center=(3 * screenWidth >> 2, 88)))
                 pygame.draw.rect(screen, WHITE, ball)
                 playerPaddle = (leftPaddle if side == "left" else rightPaddle)
                 if move > 0:
@@ -158,11 +154,11 @@ def playGame(screenWidth: int, screenHeight: int, username: str, client: socket.
                 rightPaddle.rect.y = paddleStartPosY
                 won = state["winner"] == side
                 score[0 if state["winner"] == "left" else 1] = 5
-                centered("You win!" if won else "Opponent wins!", winFont, screenHeight // 2 - 25)
+                centered("You win!" if won else "Opponent wins!", winFont, (screenHeight >> 1) - 25)
                 surface = winFont.render(username if side == "left" else opponent, False, WHITE, (0, 0, 0))
-                screen.blit(surface, surface.get_rect(center=(screenWidth // 4, 88)))
+                screen.blit(surface, surface.get_rect(center=(screenWidth >> 2, 88)))
                 surface = winFont.render(opponent if side == "left" else username, False, WHITE, (0, 0, 0))
-                screen.blit(surface, surface.get_rect(center=(3 * screenWidth // 4, 88)))
+                screen.blit(surface, surface.get_rect(center=(3 * screenWidth >> 2, 88)))
                 ready = ready or clicked
                 pygame.draw.rect(screen, (65, 85, 95) if ready else (30, 125, 95), button, border_radius=6)
                 label = winFont.render("Ready!" if ready else "Play Again", False, WHITE)
